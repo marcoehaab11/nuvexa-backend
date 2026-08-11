@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Nuvexa.Api/Nuvexa.Api.csproj" />
+    <Project Path="src/Nuvexa.Application/Nuvexa.Application.csproj" />
+    <Project Path="src/Nuvexa.Domain/Nuvexa.Domain.csproj" />
+    <Project Path="src/Nuvexa.Infrastructure/Nuvexa.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Nuvexa.Tests/Nuvexa.Tests.csproj" />
+  </Folder>
+</Solution>
