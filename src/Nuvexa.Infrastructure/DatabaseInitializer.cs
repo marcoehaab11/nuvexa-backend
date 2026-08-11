@@ -73,6 +73,10 @@ public static class DatabaseInitializer
         ];
         db.AddRange(egypt, cairo, redSea, newCairo, zamalek);
 
+        db.Companies.AddRange(
+            new Company { Name = "NUVEXA Developments", Slug = "nuvexa-developments", LegalName = "NUVEXA Developments S.A.E.", LogoUrl = "https://placehold.co/400x160/173c34/ffffff?text=NUVEXA", Website = "https://nuvexa.com", Email = "developers@nuvexa.com", Phone = "+20 2 555 0140", Address = "New Cairo, Egypt", Description = "A residential developer focused on considered architecture and connected communities." },
+            new Company { Name = "Red Sea Living", Slug = "red-sea-living", LegalName = "Red Sea Living Developments", LogoUrl = "https://placehold.co/400x160/b59256/ffffff?text=RED+SEA+LIVING", Website = "https://example.com", Email = "sales@example.com", Phone = "+20 65 555 0100", Address = "Red Sea, Egypt", Description = "A destination developer creating waterfront homes on Egypt's Red Sea coast." });
+
         foreach (var (icon, en, ar) in new[]
         {
             ("pool", "Swimming Pool", "حمام سباحة"), ("shield", "24/7 Security", "أمن على مدار الساعة"),

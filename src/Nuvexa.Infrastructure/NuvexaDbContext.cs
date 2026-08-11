@@ -9,6 +9,7 @@ namespace Nuvexa.Infrastructure;
 public sealed class NuvexaDbContext(DbContextOptions<NuvexaDbContext> options) : IdentityDbContext<IdentityUser, IdentityRole, string>(options)
 {
     public DbSet<Property> Properties => Set<Property>();
+    public DbSet<Company> Companies => Set<Company>();
     public DbSet<PropertyTranslation> PropertyTranslations => Set<PropertyTranslation>();
     public DbSet<PropertyMedia> PropertyMedia => Set<PropertyMedia>();
     public DbSet<Project> Projects => Set<Project>();
@@ -27,6 +28,10 @@ public sealed class NuvexaDbContext(DbContextOptions<NuvexaDbContext> options) :
         builder.Entity<Property>().HasIndex(x => new { x.IsPublished, x.IsFeatured, x.Status, x.CityId });
         builder.Entity<Property>().HasIndex(x => new { x.PropertyType, x.ListingPurpose, x.Price, x.AreaM2 });
         builder.Entity<Property>().HasIndex(x => x.ReferenceNumber).IsUnique();
+        builder.Entity<Company>().HasIndex(x => x.Slug).IsUnique();
+        builder.Entity<Company>().HasIndex(x => new { x.IsActive, x.Name });
+        builder.Entity<Company>().HasQueryFilter(x => x.DeletedAt == null);
+        builder.Entity<Property>().HasOne(x => x.Company).WithMany(x => x.Properties).HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.SetNull);
         builder.Entity<Property>().HasQueryFilter(x => x.DeletedAt == null);
         builder.Entity<Project>().HasQueryFilter(x => x.DeletedAt == null);
         builder.Entity<PropertyTranslation>().HasIndex(x => new { x.LanguageCode, x.Slug }).IsUnique();

@@ -350,6 +350,69 @@ namespace Nuvexa.Infrastructure.Migrations
                     b.ToTable("Cities");
                 });
 
+            modelBuilder.Entity("Nuvexa.Domain.Company", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Address")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Email")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("LegalName")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("LogoUrl")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("Phone")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Slug")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Website")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Slug")
+                        .IsUnique();
+
+                    b.HasIndex("IsActive", "Name");
+
+                    b.ToTable("Companies");
+                });
+
             modelBuilder.Entity("Nuvexa.Domain.ContactInquiry", b =>
                 {
                     b.Property<Guid>("Id")
@@ -666,6 +729,9 @@ namespace Nuvexa.Infrastructure.Migrations
                     b.Property<Guid>("CityId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("CompanyId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<Guid>("CountryId")
                         .HasColumnType("uniqueidentifier");
 
@@ -745,6 +811,8 @@ namespace Nuvexa.Infrastructure.Migrations
                         .HasColumnType("nvarchar(max)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CompanyId");
 
                     b.HasIndex("ReferenceNumber")
                         .IsUnique();
@@ -1025,6 +1093,16 @@ namespace Nuvexa.Infrastructure.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Nuvexa.Domain.Property", b =>
+                {
+                    b.HasOne("Nuvexa.Domain.Company", "Company")
+                        .WithMany("Properties")
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Company");
+                });
+
             modelBuilder.Entity("Nuvexa.Domain.PropertyMedia", b =>
                 {
                     b.HasOne("Nuvexa.Domain.Property", null)
@@ -1067,6 +1145,11 @@ namespace Nuvexa.Infrastructure.Migrations
                     b.Navigation("Areas");
 
                     b.Navigation("Translations");
+                });
+
+            modelBuilder.Entity("Nuvexa.Domain.Company", b =>
+                {
+                    b.Navigation("Properties");
                 });
 
             modelBuilder.Entity("Nuvexa.Domain.Country", b =>

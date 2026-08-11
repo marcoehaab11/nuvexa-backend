@@ -642,3 +642,82 @@ END;
 COMMIT;
 GO
 
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20260811192743_AddCompanies'
+)
+BEGIN
+    ALTER TABLE [Properties] ADD [CompanyId] uniqueidentifier NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20260811192743_AddCompanies'
+)
+BEGIN
+    CREATE TABLE [Companies] (
+        [Id] uniqueidentifier NOT NULL,
+        [Name] nvarchar(450) NOT NULL,
+        [Slug] nvarchar(450) NOT NULL,
+        [LegalName] nvarchar(max) NULL,
+        [LogoUrl] nvarchar(max) NULL,
+        [Website] nvarchar(max) NULL,
+        [Email] nvarchar(max) NULL,
+        [Phone] nvarchar(max) NULL,
+        [Address] nvarchar(max) NULL,
+        [Description] nvarchar(max) NULL,
+        [IsActive] bit NOT NULL,
+        [CreatedAt] datetimeoffset NOT NULL,
+        [UpdatedAt] datetimeoffset NOT NULL,
+        [CreatedBy] nvarchar(max) NULL,
+        [UpdatedBy] nvarchar(max) NULL,
+        [DeletedAt] datetimeoffset NULL,
+        CONSTRAINT [PK_Companies] PRIMARY KEY ([Id])
+    );
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20260811192743_AddCompanies'
+)
+BEGIN
+    CREATE INDEX [IX_Properties_CompanyId] ON [Properties] ([CompanyId]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20260811192743_AddCompanies'
+)
+BEGIN
+    CREATE INDEX [IX_Companies_IsActive_Name] ON [Companies] ([IsActive], [Name]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20260811192743_AddCompanies'
+)
+BEGIN
+    CREATE UNIQUE INDEX [IX_Companies_Slug] ON [Companies] ([Slug]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20260811192743_AddCompanies'
+)
+BEGIN
+    ALTER TABLE [Properties] ADD CONSTRAINT [FK_Properties_Companies_CompanyId] FOREIGN KEY ([CompanyId]) REFERENCES [Companies] ([Id]) ON DELETE SET NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20260811192743_AddCompanies'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20260811192743_AddCompanies', N'10.0.10');
+END;
+
+COMMIT;
+GO
+

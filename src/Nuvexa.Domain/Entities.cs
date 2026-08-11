@@ -30,6 +30,8 @@ public sealed class Language
 public sealed class Property : AuditedEntity
 {
     public required string ReferenceNumber { get; set; }
+    public Guid? CompanyId { get; set; }
+    public Company? Company { get; set; }
     public Guid? ProjectId { get; set; }
     public PropertyType PropertyType { get; set; }
     public ListingPurpose ListingPurpose { get; set; }
@@ -68,6 +70,21 @@ public sealed class Property : AuditedEntity
         if (!Media.Any(x => x.IsCover)) throw new InvalidOperationException("A cover image is required before publishing.");
         IsPublished = true; PublishedAt = DateTimeOffset.UtcNow;
     }
+}
+
+public sealed class Company : AuditedEntity
+{
+    public required string Name { get; set; }
+    public required string Slug { get; set; }
+    public string? LegalName { get; set; }
+    public string? LogoUrl { get; set; }
+    public string? Website { get; set; }
+    public string? Email { get; set; }
+    public string? Phone { get; set; }
+    public string? Address { get; set; }
+    public string? Description { get; set; }
+    public bool IsActive { get; set; } = true;
+    public ICollection<Property> Properties { get; set; } = [];
 }
 
 public sealed class PropertyTranslation : AuditedEntity
