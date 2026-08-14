@@ -32,7 +32,8 @@ var app = builder.Build();
 app.UseExceptionHandler(); app.UseSerilogRequestLogging(); app.UseRateLimiter(); app.UseCors("Frontend");
 app.Use(async (context, next) => { context.Response.Headers.Append("X-Content-Type-Options", "nosniff"); context.Response.Headers.Append("X-Frame-Options", "DENY"); context.Response.Headers.Append("Referrer-Policy", "strict-origin-when-cross-origin"); await next(); });
 app.UseHttpsRedirection(); app.UseAuthentication(); app.UseAuthorization(); app.MapControllers(); app.MapHealthChecks("/health");
-await DatabaseInitializer.InitializeAsync(app.Services, builder.Configuration, app.Environment.IsDevelopment());
+var applyMigrations = app.Environment.IsDevelopment() || builder.Configuration.GetValue<bool>("Database:ApplyMigrationsOnStartup");
+await DatabaseInitializer.InitializeAsync(app.Services, builder.Configuration, applyMigrations);
 app.Run();
 
 public partial class Program;
