@@ -13,7 +13,16 @@ builder.Host.UseSerilog((context, configuration) => configuration.ReadFrom.Confi
 var connection = builder.Configuration.GetConnectionString("SqlServer")
     ?? throw new InvalidOperationException("ConnectionStrings:SqlServer is required.");
 builder.Services.AddDbContext<NuvexaDbContext>(options => options.UseSqlServer(connection, sql => sql.EnableRetryOnFailure(5)));
-builder.Services.AddIdentityCore<IdentityUser>(options => { options.Lockout.MaxFailedAccessAttempts = 5; options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15); options.Password.RequiredLength = 12; })
+builder.Services.AddIdentityCore<IdentityUser>(options =>
+{
+    options.Lockout.MaxFailedAccessAttempts = 5;
+    options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
+    options.Password.RequiredLength = 6;
+    options.Password.RequireDigit = false;
+    options.Password.RequireLowercase = false;
+    options.Password.RequireUppercase = false;
+    options.Password.RequireNonAlphanumeric = false;
+})
     .AddRoles<IdentityRole>().AddEntityFrameworkStores<NuvexaDbContext>().AddSignInManager();
 builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme).AddIdentityCookies();
 builder.Services.ConfigureApplicationCookie(options => { options.Cookie.Name = "__Host-Nuvexa.Admin"; options.Cookie.HttpOnly = true; options.Cookie.SecurePolicy = CookieSecurePolicy.Always; options.Cookie.SameSite = SameSiteMode.Strict; options.SlidingExpiration = true; options.ExpireTimeSpan = TimeSpan.FromHours(8); options.Events.OnRedirectToLogin = context => { context.Response.StatusCode = StatusCodes.Status401Unauthorized; return Task.CompletedTask; }; options.Events.OnRedirectToAccessDenied = context => { context.Response.StatusCode = StatusCodes.Status403Forbidden; return Task.CompletedTask; }; });
