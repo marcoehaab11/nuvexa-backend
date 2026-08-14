@@ -17,7 +17,6 @@ public static class DatabaseInitializer
 
         await SeedRolesAsync(scope.ServiceProvider);
         await SeedLanguagesAsync(db);
-        await SeedCatalogAsync(db);
         await SeedAdministratorAsync(scope.ServiceProvider, configuration);
     }
 
