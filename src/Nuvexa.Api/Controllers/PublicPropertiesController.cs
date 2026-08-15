@@ -221,6 +221,119 @@ public sealed class AdminPropertiesController(NuvexaDbContext db) : ControllerBa
         property.Publish(lang);
         db.Properties.Add(property); await db.SaveChangesAsync(cancellationToken); return CreatedAtAction(nameof(Create), new { id = property.Id }, property.Id);
     }
+
+    [HttpGet("{id}")]
+    public async Task<ActionResult<PropertyDetailDto>> GetById(Guid id, [FromQuery] string locale = "en", CancellationToken cancellationToken = default)
+    {
+        var property = await db.Properties.AsNoTracking()
+            .Include(x => x.Translations)
+            .Include(x => x.Media)
+            .Include(x => x.Company)
+            .Include(x => x.Specifications)
+            .FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+        if (property is null) return NotFound();
+
+        var translation = property.Translations.FirstOrDefault(x => x.LanguageCode == locale)
+            ?? property.Translations.FirstOrDefault(x => x.LanguageCode == "en")
+            ?? property.Translations.FirstOrDefault()
+            ?? new PropertyTranslation { LanguageCode = "ar", Title = property.ReferenceNumber, Slug = property.Id.ToString(), Description = property.ReferenceNumber };
+
+        var isInst = property.Specifications.Any(s => s.Key == "IsInstallmentAvailable" && s.Value == "true");
+        decimal? dp = decimal.TryParse(property.Specifications.FirstOrDefault(s => s.Key == "DownPayment")?.Value, out var vDp) ? vDp : null;
+        int? iy = int.TryParse(property.Specifications.FirstOrDefault(s => s.Key == "InstallmentYears")?.Value, out var vIy) ? vIy : null;
+        decimal? mi = decimal.TryParse(property.Specifications.FirstOrDefault(s => s.Key == "MonthlyInstallment")?.Value, out var vMi) ? vMi : null;
+
+        return Ok(new PropertyDetailDto(property.Id, property.ReferenceNumber, translation.Title, translation.Slug, translation.Description,
+            translation.ShortDescription ?? property.Address ?? "", property.Price, property.Currency, property.AreaM2, property.Bedrooms,
+            property.Bathrooms, property.PropertyType, property.Status, property.Latitude, property.Longitude,
+            property.Media.OrderBy(x => x.SortOrder).Select(x => x.FilePath).ToList(), property.Company is null ? null : new CompanySummaryDto(property.Company.Id, property.Company.Name, property.Company.Slug, property.Company.LogoUrl),
+            isInst || dp.HasValue || iy.HasValue || mi.HasValue, dp, iy, mi));
+    }
+
+    [HttpPut("{id}")]
+    public async Task<IActionResult> Update(Guid id, UpdatePropertyCommand request, CancellationToken cancellationToken)
+    {
+        var property = await db.Properties
+            .Include(x => x.Translations)
+            .Include(x => x.Media)
+            .Include(x => x.Specifications)
+            .FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+        if (property is null) return NotFound();
+
+        if (!string.IsNullOrWhiteSpace(request.ReferenceNumber)) property.ReferenceNumber = request.ReferenceNumber;
+        property.CompanyId = (request.CompanyId.HasValue && request.CompanyId.Value != Guid.Empty) ? request.CompanyId : null;
+        if (request.PropertyType.HasValue) property.PropertyType = request.PropertyType.Value;
+        if (request.ListingPurpose.HasValue) property.ListingPurpose = request.ListingPurpose.Value;
+        if (request.Status.HasValue) property.Status = request.Status.Value;
+        if (request.Price.HasValue) property.Price = request.Price.Value;
+        if (!string.IsNullOrWhiteSpace(request.Currency)) property.Currency = request.Currency.ToUpperInvariant();
+        if (request.AreaM2.HasValue) property.AreaM2 = request.AreaM2.Value;
+        property.Bedrooms = request.Bedrooms;
+        property.Bathrooms = request.Bathrooms;
+        if (request.CountryId.HasValue && request.CountryId.Value != Guid.Empty) property.CountryId = request.CountryId.Value;
+        if (request.CityId.HasValue && request.CityId.Value != Guid.Empty) property.CityId = request.CityId.Value;
+        property.Address = request.Address;
+
+        var title = !string.IsNullOrWhiteSpace(request.Title) ? request.Title.Trim() : property.ReferenceNumber;
+        var desc = request.Description ?? title;
+        var slug = !string.IsNullOrWhiteSpace(request.Slug) ? request.Slug.Trim().ToLowerInvariant() : $"{title.ToLowerInvariant().Replace(" ", "-")}";
+
+        foreach (var tr in property.Translations)
+        {
+            tr.Title = title;
+            tr.Description = desc;
+            tr.Slug = slug;
+            tr.ManuallyModified = true;
+        }
+
+        if (property.Translations.Count == 0)
+        {
+            property.Translations.Add(new PropertyTranslation { PropertyId = property.Id, LanguageCode = "en", Title = title, Slug = slug, Description = desc });
+            property.Translations.Add(new PropertyTranslation { PropertyId = property.Id, LanguageCode = "ar", Title = title, Slug = slug, Description = desc });
+        }
+
+        if (request.ImageUrls != null && request.ImageUrls.Count > 0)
+        {
+            property.Media.Clear();
+            int sort = 0;
+            foreach (var img in request.ImageUrls.Where(x => !string.IsNullOrWhiteSpace(x)))
+            {
+                property.Media.Add(new PropertyMedia { PropertyId = property.Id, FilePath = img, MediaType = "image", AltText = title, IsCover = sort == 0, SortOrder = sort++ });
+            }
+        }
+
+        property.Specifications.Clear();
+        if (request.IsInstallmentAvailable || request.DownPayment.HasValue || request.InstallmentYears.HasValue || request.MonthlyInstallment.HasValue)
+        {
+            property.Specifications.Add(new PropertySpecification { PropertyId = property.Id, Key = "IsInstallmentAvailable", Value = "true" });
+            if (request.DownPayment.HasValue) property.Specifications.Add(new PropertySpecification { PropertyId = property.Id, Key = "DownPayment", Value = request.DownPayment.Value.ToString() });
+            if (request.InstallmentYears.HasValue) property.Specifications.Add(new PropertySpecification { PropertyId = property.Id, Key = "InstallmentYears", Value = request.InstallmentYears.Value.ToString() });
+            if (request.MonthlyInstallment.HasValue) property.Specifications.Add(new PropertySpecification { PropertyId = property.Id, Key = "MonthlyInstallment", Value = request.MonthlyInstallment.Value.ToString() });
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        return NoContent();
+    }
+
+    [HttpDelete("{id}")]
+    public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken)
+    {
+        var property = await db.Properties.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+        if (property is null) return NotFound();
+        db.Properties.Remove(property);
+        await db.SaveChangesAsync(cancellationToken);
+        return NoContent();
+    }
+
+    [HttpPatch("{id}/status")]
+    public async Task<IActionResult> UpdateStatus(Guid id, [FromBody] UpdateStatusRequest request, CancellationToken cancellationToken)
+    {
+        var property = await db.Properties.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+        if (property is null) return NotFound();
+        property.Status = request.Status;
+        await db.SaveChangesAsync(cancellationToken);
+        return NoContent();
+    }
 }
 
 [ApiController, Route("api/public/companies")]
