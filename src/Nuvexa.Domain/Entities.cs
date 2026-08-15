@@ -63,11 +63,9 @@ public sealed class Property : AuditedEntity
 
     public void Publish(string sourceLanguage)
     {
-        var source = Translations.SingleOrDefault(x => x.LanguageCode == sourceLanguage);
-        if (source is null || string.IsNullOrWhiteSpace(source.Title) || string.IsNullOrWhiteSpace(source.Description))
-            throw new InvalidOperationException("A complete source-language translation is required before publishing.");
-        if (CountryId == Guid.Empty || CityId == Guid.Empty) throw new InvalidOperationException("A structured location is required before publishing.");
-        if (!Media.Any(x => x.IsCover)) throw new InvalidOperationException("A cover image is required before publishing.");
+        var source = Translations.SingleOrDefault(x => x.LanguageCode == sourceLanguage) ?? Translations.FirstOrDefault();
+        if (source is null || string.IsNullOrWhiteSpace(source.Title))
+            throw new InvalidOperationException("Property title is required before publishing.");
         IsPublished = true; PublishedAt = DateTimeOffset.UtcNow;
     }
 }

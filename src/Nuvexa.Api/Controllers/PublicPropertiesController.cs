@@ -102,8 +102,49 @@ public sealed class AdminPropertiesController(NuvexaDbContext db) : ControllerBa
         var validator = new CreatePropertyValidator(); var validation = await validator.ValidateAsync(request, cancellationToken);
         if (!validation.IsValid) return BadRequest(new ValidationProblemDetails(validation.ToDictionary()));
         if (request.CompanyId.HasValue && !await db.Companies.AnyAsync(x => x.Id == request.CompanyId && x.IsActive, cancellationToken)) return BadRequest(new { message = "The selected company does not exist or is inactive." });
-        var property = new Property { ReferenceNumber = request.ReferenceNumber, CompanyId = request.CompanyId, PropertyType = request.PropertyType, ListingPurpose = request.ListingPurpose, Status = ListingStatus.Available, Price = request.Price, Currency = request.Currency.ToUpperInvariant(), AreaM2 = request.AreaM2, Bedrooms = request.Bedrooms, Bathrooms = request.Bathrooms, CountryId = request.CountryId, CityId = request.CityId, Address = request.Address };
-        property.Translations.Add(new PropertyTranslation { PropertyId = property.Id, LanguageCode = request.SourceLanguage, Title = request.Title, Slug = request.Slug, Description = request.Description, Source = TranslationSource.Manual, ManuallyModified = true });
+
+        var countryId = request.CountryId != Guid.Empty ? request.CountryId : await db.Countries.Select(x => x.Id).FirstOrDefaultAsync(cancellationToken);
+        if (countryId == Guid.Empty)
+        {
+            var defaultCountry = new Country();
+            defaultCountry.Translations.Add(new LocationTranslation { LocationId = defaultCountry.Id, LanguageCode = "en", Name = "Egypt", Slug = "egypt" });
+            defaultCountry.Translations.Add(new LocationTranslation { LocationId = defaultCountry.Id, LanguageCode = "ar", Name = "مصر", Slug = "egypt-ar" });
+            db.Countries.Add(defaultCountry);
+            countryId = defaultCountry.Id;
+        }
+
+        var cityId = request.CityId != Guid.Empty ? request.CityId : await db.Cities.Where(x => x.CountryId == countryId).Select(x => x.Id).FirstOrDefaultAsync(cancellationToken);
+        if (cityId == Guid.Empty)
+        {
+            var defaultCity = new City { CountryId = countryId };
+            defaultCity.Translations.Add(new LocationTranslation { LocationId = defaultCity.Id, LanguageCode = "en", Name = "Cairo", Slug = "cairo" });
+            defaultCity.Translations.Add(new LocationTranslation { LocationId = defaultCity.Id, LanguageCode = "ar", Name = "القاهرة", Slug = "cairo-ar" });
+            db.Cities.Add(defaultCity);
+            cityId = defaultCity.Id;
+        }
+
+        var refNum = !string.IsNullOrWhiteSpace(request.ReferenceNumber) ? request.ReferenceNumber : $"REF-{Random.Shared.Next(1000, 9999)}";
+        var title = request.Title.Trim();
+        var slug = !string.IsNullOrWhiteSpace(request.Slug) ? request.Slug.Trim().ToLowerInvariant() : $"{title.ToLowerInvariant().Replace(" ", "-")}-{Random.Shared.Next(100, 999)}";
+        var desc = !string.IsNullOrWhiteSpace(request.Description) ? request.Description : title;
+        var lang = !string.IsNullOrWhiteSpace(request.SourceLanguage) ? request.SourceLanguage : "en";
+
+        var property = new Property {
+            ReferenceNumber = refNum,
+            CompanyId = request.CompanyId,
+            PropertyType = request.PropertyType,
+            ListingPurpose = request.ListingPurpose,
+            Status = ListingStatus.Available,
+            Price = request.Price,
+            Currency = string.IsNullOrWhiteSpace(request.Currency) ? "EGP" : request.Currency.ToUpperInvariant(),
+            AreaM2 = request.AreaM2 > 0 ? request.AreaM2 : 1,
+            Bedrooms = request.Bedrooms,
+            Bathrooms = request.Bathrooms,
+            CountryId = countryId,
+            CityId = cityId,
+            Address = request.Address
+        };
+        property.Translations.Add(new PropertyTranslation { PropertyId = property.Id, LanguageCode = lang, Title = title, Slug = slug, Description = desc, Source = TranslationSource.Manual, ManuallyModified = true });
         
         var allImages = new List<string>();
         if (!string.IsNullOrWhiteSpace(request.CoverImageUrl)) allImages.Add(request.CoverImageUrl);
@@ -114,12 +155,17 @@ public sealed class AdminPropertiesController(NuvexaDbContext db) : ControllerBa
                 if (!string.IsNullOrWhiteSpace(img) && !allImages.Contains(img)) allImages.Add(img);
             }
         }
+        if (allImages.Count == 0)
+        {
+            allImages.Add("/placeholder-property.svg");
+        }
+
         int sortOrder = 0;
         foreach (var imgUrl in allImages)
         {
-            property.Media.Add(new PropertyMedia { PropertyId = property.Id, FilePath = imgUrl, MediaType = "image", AltText = request.Title, IsCover = sortOrder == 0, SortOrder = sortOrder++ });
+            property.Media.Add(new PropertyMedia { PropertyId = property.Id, FilePath = imgUrl, MediaType = "image", AltText = title, IsCover = sortOrder == 0, SortOrder = sortOrder++ });
         }
-        property.Publish(request.SourceLanguage);
+        property.Publish(lang);
         db.Properties.Add(property); await db.SaveChangesAsync(cancellationToken); return CreatedAtAction(nameof(Create), new { id = property.Id }, property.Id);
     }
 }
@@ -179,8 +225,37 @@ public sealed class AdminLookupsController(NuvexaDbContext db) : ControllerBase
     [HttpGet]
     public async Task<ActionResult<AdminLookupsDto>> Get([FromQuery] string locale = "en", CancellationToken cancellationToken = default)
     {
-        var countries = await db.Countries.AsNoTracking().Select(x => new LocationOptionDto(x.Id, x.Translations.Where(t => t.LanguageCode == locale).Select(t => t.Name).FirstOrDefault() ?? x.Id.ToString())).ToListAsync(cancellationToken);
-        var cities = await db.Cities.AsNoTracking().Select(x => new LocationOptionDto(x.Id, x.Translations.Where(t => t.LanguageCode == locale).Select(t => t.Name).FirstOrDefault() ?? x.Id.ToString(), x.CountryId)).ToListAsync(cancellationToken);
+        var countries = await db.Countries.AsNoTracking().Select(x => new LocationOptionDto(x.Id, x.Translations.Where(t => t.LanguageCode == locale).Select(t => t.Name).FirstOrDefault() ?? x.Translations.Select(t => t.Name).FirstOrDefault() ?? "Egypt")).ToListAsync(cancellationToken);
+        if (countries.Count == 0)
+        {
+            var defaultCountry = await db.Countries.FirstOrDefaultAsync(cancellationToken);
+            if (defaultCountry == null)
+            {
+                defaultCountry = new Country();
+                defaultCountry.Translations.Add(new LocationTranslation { LocationId = defaultCountry.Id, LanguageCode = "en", Name = "Egypt", Slug = "egypt" });
+                defaultCountry.Translations.Add(new LocationTranslation { LocationId = defaultCountry.Id, LanguageCode = "ar", Name = "مصر", Slug = "egypt-ar" });
+                db.Countries.Add(defaultCountry);
+                await db.SaveChangesAsync(cancellationToken);
+            }
+            countries.Add(new LocationOptionDto(defaultCountry.Id, "Egypt / مصر"));
+        }
+
+        var cities = await db.Cities.AsNoTracking().Select(x => new LocationOptionDto(x.Id, x.Translations.Where(t => t.LanguageCode == locale).Select(t => t.Name).FirstOrDefault() ?? x.Translations.Select(t => t.Name).FirstOrDefault() ?? "Cairo", x.CountryId)).ToListAsync(cancellationToken);
+        if (cities.Count == 0 && countries.Count > 0)
+        {
+            var countryId = countries[0].Id;
+            var defaultCity = await db.Cities.FirstOrDefaultAsync(x => x.CountryId == countryId, cancellationToken);
+            if (defaultCity == null)
+            {
+                defaultCity = new City { CountryId = countryId };
+                defaultCity.Translations.Add(new LocationTranslation { LocationId = defaultCity.Id, LanguageCode = "en", Name = "Cairo", Slug = "cairo" });
+                defaultCity.Translations.Add(new LocationTranslation { LocationId = defaultCity.Id, LanguageCode = "ar", Name = "القاهرة", Slug = "cairo-ar" });
+                db.Cities.Add(defaultCity);
+                await db.SaveChangesAsync(cancellationToken);
+            }
+            cities.Add(new LocationOptionDto(defaultCity.Id, "Cairo / القاهرة", countryId));
+        }
+
         var companies = await db.Companies.AsNoTracking().Where(x => x.IsActive).OrderBy(x => x.Name).Select(x => new CompanySummaryDto(x.Id, x.Name, x.Slug, x.LogoUrl)).ToListAsync(cancellationToken);
         return Ok(new AdminLookupsDto(countries, cities, companies));
     }

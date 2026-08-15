@@ -9,19 +9,12 @@ public interface IFileStorageService { Task<StoredFile> SaveAsync(Stream stream,
 public sealed record StoredFile(string Path, long Size, string ContentType);
 public interface IMapConfiguration { string StyleUrl { get; } }
 
-public sealed record CreatePropertyCommand(string ReferenceNumber, Guid? CompanyId, PropertyType PropertyType, ListingPurpose ListingPurpose, decimal Price, string Currency, decimal AreaM2, int? Bedrooms, int? Bathrooms, Guid CountryId, Guid CityId, string? Address, string? CoverImageUrl, IReadOnlyList<string>? ImageUrls, string SourceLanguage, string Title, string Slug, string Description);
+public sealed record CreatePropertyCommand(string? ReferenceNumber, Guid? CompanyId, PropertyType PropertyType, ListingPurpose ListingPurpose, decimal Price, string? Currency, decimal AreaM2, int? Bedrooms, int? Bathrooms, Guid CountryId, Guid CityId, string? Address, string? CoverImageUrl, IReadOnlyList<string>? ImageUrls, string? SourceLanguage, string Title, string? Slug, string? Description);
 public sealed class CreatePropertyValidator : AbstractValidator<CreatePropertyCommand>
 {
     public CreatePropertyValidator()
     {
-        RuleFor(x => x.ReferenceNumber).NotEmpty().MaximumLength(50);
-        RuleFor(x => x.Title).NotEmpty().MaximumLength(200);
-        RuleFor(x => x.Description).NotEmpty();
-        RuleFor(x => x.Price).GreaterThanOrEqualTo(0);
-        RuleFor(x => x.AreaM2).GreaterThan(0);
-        RuleFor(x => x.Currency).Length(3);
-        RuleFor(x => x.SourceLanguage).NotEmpty().MaximumLength(10);
-        RuleFor(x => x).Must(x => !string.IsNullOrWhiteSpace(x.CoverImageUrl) || (x.ImageUrls != null && x.ImageUrls.Count > 0)).WithMessage("At least one image or cover image URL is required.");
+        RuleFor(x => x.Title).NotEmpty().WithMessage("Property title is required.").MaximumLength(200);
     }
 }
 
