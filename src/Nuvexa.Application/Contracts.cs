@@ -9,7 +9,7 @@ public interface IFileStorageService { Task<StoredFile> SaveAsync(Stream stream,
 public sealed record StoredFile(string Path, long Size, string ContentType);
 public interface IMapConfiguration { string StyleUrl { get; } }
 
-public sealed record CreatePropertyCommand(string? ReferenceNumber, Guid? CompanyId, PropertyType? PropertyType, ListingPurpose? ListingPurpose, decimal Price, string? Currency, decimal AreaM2, int? Bedrooms, int? Bathrooms, Guid? CountryId, Guid? CityId, string? Address, string? CoverImageUrl, IReadOnlyList<string>? ImageUrls, string? SourceLanguage, string Title, string? Slug, string? Description, bool IsInstallmentAvailable = false, decimal? DownPayment = null, int? InstallmentYears = null, decimal? MonthlyInstallment = null);
+public sealed record CreatePropertyCommand(string? ReferenceNumber, Guid? CompanyId, PropertyType? PropertyType, ListingPurpose? ListingPurpose, decimal? Price = null, string? Currency = null, decimal? AreaM2 = null, int? Bedrooms = null, int? Bathrooms = null, Guid? CountryId = null, Guid? CityId = null, string? Address = null, string? CoverImageUrl = null, IReadOnlyList<string>? ImageUrls = null, string? SourceLanguage = null, string Title = "", string? Slug = null, string? Description = null, bool IsInstallmentAvailable = false, decimal? DownPayment = null, int? InstallmentYears = null, decimal? MonthlyInstallment = null);
 public sealed class CreatePropertyValidator : AbstractValidator<CreatePropertyCommand>
 {
     public CreatePropertyValidator()
