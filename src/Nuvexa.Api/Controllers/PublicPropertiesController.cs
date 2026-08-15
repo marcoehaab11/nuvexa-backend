@@ -469,3 +469,30 @@ public sealed class AdminLookupsController(NuvexaDbContext db) : ControllerBase
         return Ok(new AdminLookupsDto(countries, cities, companies));
     }
 }
+
+public sealed record ContactInquiryDto(Guid Id, string Name, string Phone, string? Email, string Message, Guid? PropertyId, string? PropertyTitle, string? ReferenceNumber, DateTimeOffset CreatedAt);
+
+[ApiController, Route("api/admin/inquiries"), Authorize(Roles = "SuperAdmin,Admin,Editor")]
+public sealed class AdminInquiriesController(NuvexaDbContext db) : ControllerBase
+{
+    [HttpGet]
+    public async Task<ActionResult<IReadOnlyList<ContactInquiryDto>>> List(CancellationToken cancellationToken = default)
+    {
+        var inquiries = await db.ContactInquiries.AsNoTracking()
+            .Include(x => x.Property).ThenInclude(p => p!.Translations)
+            .OrderByDescending(x => x.CreatedAt)
+            .Select(x => new ContactInquiryDto(
+                x.Id,
+                x.Name,
+                x.Phone,
+                x.Email,
+                x.Message,
+                x.PropertyId,
+                x.Property != null ? (x.Property.Translations.Where(t => t.LanguageCode == "ar").Select(t => t.Title).FirstOrDefault() ?? x.Property.ReferenceNumber) : null,
+                x.Property != null ? x.Property.ReferenceNumber : null,
+                x.CreatedAt
+            )).ToListAsync(cancellationToken);
+
+        return Ok(inquiries);
+    }
+}
