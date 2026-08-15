@@ -104,7 +104,21 @@ public sealed class AdminPropertiesController(NuvexaDbContext db) : ControllerBa
         if (request.CompanyId.HasValue && !await db.Companies.AnyAsync(x => x.Id == request.CompanyId && x.IsActive, cancellationToken)) return BadRequest(new { message = "The selected company does not exist or is inactive." });
         var property = new Property { ReferenceNumber = request.ReferenceNumber, CompanyId = request.CompanyId, PropertyType = request.PropertyType, ListingPurpose = request.ListingPurpose, Status = ListingStatus.Available, Price = request.Price, Currency = request.Currency.ToUpperInvariant(), AreaM2 = request.AreaM2, Bedrooms = request.Bedrooms, Bathrooms = request.Bathrooms, CountryId = request.CountryId, CityId = request.CityId, Address = request.Address };
         property.Translations.Add(new PropertyTranslation { PropertyId = property.Id, LanguageCode = request.SourceLanguage, Title = request.Title, Slug = request.Slug, Description = request.Description, Source = TranslationSource.Manual, ManuallyModified = true });
-        property.Media.Add(new PropertyMedia { PropertyId = property.Id, FilePath = request.CoverImageUrl, MediaType = "image", AltText = request.Title, IsCover = true });
+        
+        var allImages = new List<string>();
+        if (!string.IsNullOrWhiteSpace(request.CoverImageUrl)) allImages.Add(request.CoverImageUrl);
+        if (request.ImageUrls != null)
+        {
+            foreach (var img in request.ImageUrls)
+            {
+                if (!string.IsNullOrWhiteSpace(img) && !allImages.Contains(img)) allImages.Add(img);
+            }
+        }
+        int sortOrder = 0;
+        foreach (var imgUrl in allImages)
+        {
+            property.Media.Add(new PropertyMedia { PropertyId = property.Id, FilePath = imgUrl, MediaType = "image", AltText = request.Title, IsCover = sortOrder == 0, SortOrder = sortOrder++ });
+        }
         property.Publish(request.SourceLanguage);
         db.Properties.Add(property); await db.SaveChangesAsync(cancellationToken); return CreatedAtAction(nameof(Create), new { id = property.Id }, property.Id);
     }

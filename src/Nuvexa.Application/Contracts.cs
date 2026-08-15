@@ -9,7 +9,7 @@ public interface IFileStorageService { Task<StoredFile> SaveAsync(Stream stream,
 public sealed record StoredFile(string Path, long Size, string ContentType);
 public interface IMapConfiguration { string StyleUrl { get; } }
 
-public sealed record CreatePropertyCommand(string ReferenceNumber, Guid? CompanyId, PropertyType PropertyType, ListingPurpose ListingPurpose, decimal Price, string Currency, decimal AreaM2, int? Bedrooms, int? Bathrooms, Guid CountryId, Guid CityId, string? Address, string CoverImageUrl, string SourceLanguage, string Title, string Slug, string Description);
+public sealed record CreatePropertyCommand(string ReferenceNumber, Guid? CompanyId, PropertyType PropertyType, ListingPurpose ListingPurpose, decimal Price, string Currency, decimal AreaM2, int? Bedrooms, int? Bathrooms, Guid CountryId, Guid CityId, string? Address, string? CoverImageUrl, IReadOnlyList<string>? ImageUrls, string SourceLanguage, string Title, string Slug, string Description);
 public sealed class CreatePropertyValidator : AbstractValidator<CreatePropertyCommand>
 {
     public CreatePropertyValidator()
@@ -21,7 +21,7 @@ public sealed class CreatePropertyValidator : AbstractValidator<CreatePropertyCo
         RuleFor(x => x.AreaM2).GreaterThan(0);
         RuleFor(x => x.Currency).Length(3);
         RuleFor(x => x.SourceLanguage).NotEmpty().MaximumLength(10);
-        RuleFor(x => x.CoverImageUrl).NotEmpty().Must(x => Uri.TryCreate(x, UriKind.Absolute, out _)).WithMessage("Cover image must be an absolute URL.");
+        RuleFor(x => x).Must(x => !string.IsNullOrWhiteSpace(x.CoverImageUrl) || (x.ImageUrls != null && x.ImageUrls.Count > 0)).WithMessage("At least one image or cover image URL is required.");
     }
 }
 
