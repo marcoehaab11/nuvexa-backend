@@ -48,7 +48,9 @@ public sealed class PublicPropertiesController(NuvexaDbContext db) : ControllerB
     [HttpGet("{slug}")]
     public async Task<ActionResult<PropertyDetailDto>> Detail(string slug, [FromQuery] string locale = "ar", CancellationToken cancellationToken = default)
     {
-        var isGuid = Guid.TryParse(slug, out var targetId);
+        var rawSlug = slug.Trim();
+        var decodedSlug = Uri.UnescapeDataString(rawSlug).Trim();
+        var isGuid = Guid.TryParse(decodedSlug, out var targetId) || Guid.TryParse(rawSlug, out targetId);
 
         var property = await db.Properties.AsNoTracking()
             .Include(x => x.Translations)
@@ -57,8 +59,9 @@ public sealed class PublicPropertiesController(NuvexaDbContext db) : ControllerB
             .Include(x => x.Specifications)
             .FirstOrDefaultAsync(x => x.IsPublished && (
                 (isGuid && x.Id == targetId) ||
-                x.ReferenceNumber == slug ||
-                x.Translations.Any(t => t.Slug.ToLower() == slug.ToLower())
+                x.ReferenceNumber == decodedSlug ||
+                x.ReferenceNumber == rawSlug ||
+                x.Translations.Any(t => t.Slug.ToLower() == decodedSlug.ToLower() || t.Slug.ToLower() == rawSlug.ToLower())
             ), cancellationToken);
 
         if (property is null) return NotFound();
@@ -165,9 +168,12 @@ public sealed class AdminPropertiesController(NuvexaDbContext db) : ControllerBa
         }
 
         var refNum = !string.IsNullOrWhiteSpace(request.ReferenceNumber) ? request.ReferenceNumber : $"REF-{Random.Shared.Next(1000, 9999)}";
-        var title = !string.IsNullOrWhiteSpace(request.Title) ? request.Title.Trim() : "عقار جديد";
-        var slug = !string.IsNullOrWhiteSpace(request.Slug) ? request.Slug.Trim().ToLowerInvariant() : $"{title.ToLowerInvariant().Replace(" ", "-")}-{Random.Shared.Next(100, 999)}";
-        var desc = !string.IsNullOrWhiteSpace(request.Description) ? request.Description : title;
+        var titleAr = !string.IsNullOrWhiteSpace(request.Title) ? request.Title.Trim() : "عقار جديد";
+        var titleEn = !string.IsNullOrWhiteSpace(request.TitleEn) ? request.TitleEn.Trim() : titleAr;
+        var slugAr = !string.IsNullOrWhiteSpace(request.Slug) ? request.Slug.Trim().ToLowerInvariant() : $"{titleAr.ToLowerInvariant().Replace(" ", "-")}-{Random.Shared.Next(100, 999)}";
+        var slugEn = !string.IsNullOrWhiteSpace(request.TitleEn) ? titleEn.ToLowerInvariant().Replace(" ", "-") : slugAr;
+        var descAr = !string.IsNullOrWhiteSpace(request.Description) ? request.Description : titleAr;
+        var descEn = !string.IsNullOrWhiteSpace(request.DescriptionEn) ? request.DescriptionEn : descAr;
         var lang = !string.IsNullOrWhiteSpace(request.SourceLanguage) ? request.SourceLanguage : "en";
         var pType = request.PropertyType ?? PropertyType.Apartment;
         var lPurpose = request.ListingPurpose ?? ListingPurpose.Sale;
@@ -187,8 +193,8 @@ public sealed class AdminPropertiesController(NuvexaDbContext db) : ControllerBa
             CityId = targetCityId,
             Address = request.Address
         };
-        property.Translations.Add(new PropertyTranslation { PropertyId = property.Id, LanguageCode = "en", Title = title, Slug = slug, Description = desc, Source = TranslationSource.Manual, ManuallyModified = true });
-        property.Translations.Add(new PropertyTranslation { PropertyId = property.Id, LanguageCode = "ar", Title = title, Slug = slug, Description = desc, Source = TranslationSource.Manual, ManuallyModified = true });
+        property.Translations.Add(new PropertyTranslation { PropertyId = property.Id, LanguageCode = "ar", Title = titleAr, Slug = slugAr, Description = descAr, Source = TranslationSource.Manual, ManuallyModified = true });
+        property.Translations.Add(new PropertyTranslation { PropertyId = property.Id, LanguageCode = "en", Title = titleEn, Slug = slugEn, Description = descEn, Source = TranslationSource.Manual, ManuallyModified = true });
         
         var allImages = new List<string>();
         if (!string.IsNullOrWhiteSpace(request.CoverImageUrl)) allImages.Add(request.CoverImageUrl);
@@ -207,7 +213,7 @@ public sealed class AdminPropertiesController(NuvexaDbContext db) : ControllerBa
         int sortOrder = 0;
         foreach (var imgUrl in allImages)
         {
-            property.Media.Add(new PropertyMedia { PropertyId = property.Id, FilePath = imgUrl, MediaType = "image", AltText = title, IsCover = sortOrder == 0, SortOrder = sortOrder++ });
+            property.Media.Add(new PropertyMedia { PropertyId = property.Id, FilePath = imgUrl, MediaType = "image", AltText = titleAr, IsCover = sortOrder == 0, SortOrder = sortOrder++ });
         }
 
         if (request.IsInstallmentAvailable || request.DownPayment.HasValue || request.InstallmentYears.HasValue || request.MonthlyInstallment.HasValue)
@@ -274,22 +280,37 @@ public sealed class AdminPropertiesController(NuvexaDbContext db) : ControllerBa
         if (request.CityId.HasValue && request.CityId.Value != Guid.Empty) property.CityId = request.CityId.Value;
         property.Address = request.Address;
 
-        var title = !string.IsNullOrWhiteSpace(request.Title) ? request.Title.Trim() : property.ReferenceNumber;
-        var desc = request.Description ?? title;
-        var slug = !string.IsNullOrWhiteSpace(request.Slug) ? request.Slug.Trim().ToLowerInvariant() : $"{title.ToLowerInvariant().Replace(" ", "-")}";
+        var titleAr = !string.IsNullOrWhiteSpace(request.Title) ? request.Title.Trim() : property.ReferenceNumber;
+        var titleEn = !string.IsNullOrWhiteSpace(request.TitleEn) ? request.TitleEn.Trim() : titleAr;
+        var descAr = request.Description ?? titleAr;
+        var descEn = request.DescriptionEn ?? descAr;
+        var slugAr = !string.IsNullOrWhiteSpace(request.Slug) ? request.Slug.Trim().ToLowerInvariant() : $"{titleAr.ToLowerInvariant().Replace(" ", "-")}";
+        var slugEn = !string.IsNullOrWhiteSpace(request.TitleEn) ? titleEn.ToLowerInvariant().Replace(" ", "-") : slugAr;
 
-        foreach (var tr in property.Translations)
+        var trAr = property.Translations.FirstOrDefault(x => x.LanguageCode == "ar");
+        if (trAr != null)
         {
-            tr.Title = title;
-            tr.Description = desc;
-            tr.Slug = slug;
-            tr.ManuallyModified = true;
+            trAr.Title = titleAr;
+            trAr.Description = descAr;
+            trAr.Slug = slugAr;
+            trAr.ManuallyModified = true;
+        }
+        else
+        {
+            property.Translations.Add(new PropertyTranslation { PropertyId = property.Id, LanguageCode = "ar", Title = titleAr, Slug = slugAr, Description = descAr });
         }
 
-        if (property.Translations.Count == 0)
+        var trEn = property.Translations.FirstOrDefault(x => x.LanguageCode == "en");
+        if (trEn != null)
         {
-            property.Translations.Add(new PropertyTranslation { PropertyId = property.Id, LanguageCode = "en", Title = title, Slug = slug, Description = desc });
-            property.Translations.Add(new PropertyTranslation { PropertyId = property.Id, LanguageCode = "ar", Title = title, Slug = slug, Description = desc });
+            trEn.Title = titleEn;
+            trEn.Description = descEn;
+            trEn.Slug = slugEn;
+            trEn.ManuallyModified = true;
+        }
+        else
+        {
+            property.Translations.Add(new PropertyTranslation { PropertyId = property.Id, LanguageCode = "en", Title = titleEn, Slug = slugEn, Description = descEn });
         }
 
         if (request.ImageUrls != null && request.ImageUrls.Count > 0)
@@ -298,7 +319,7 @@ public sealed class AdminPropertiesController(NuvexaDbContext db) : ControllerBa
             int sort = 0;
             foreach (var img in request.ImageUrls.Where(x => !string.IsNullOrWhiteSpace(x)))
             {
-                property.Media.Add(new PropertyMedia { PropertyId = property.Id, FilePath = img, MediaType = "image", AltText = title, IsCover = sort == 0, SortOrder = sort++ });
+                property.Media.Add(new PropertyMedia { PropertyId = property.Id, FilePath = img, MediaType = "image", AltText = titleAr, IsCover = sort == 0, SortOrder = sort++ });
             }
         }
 
