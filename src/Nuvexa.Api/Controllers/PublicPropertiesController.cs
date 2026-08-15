@@ -32,7 +32,15 @@ public sealed class PublicPropertiesController(NuvexaDbContext db) : ControllerB
             decimal? dp = decimal.TryParse(x.Specifications.FirstOrDefault(s => s.Key == "DownPayment")?.Value, out var vDp) ? vDp : null;
             int? iy = int.TryParse(x.Specifications.FirstOrDefault(s => s.Key == "InstallmentYears")?.Value, out var vIy) ? vIy : null;
             decimal? mi = decimal.TryParse(x.Specifications.FirstOrDefault(s => s.Key == "MonthlyInstallment")?.Value, out var vMi) ? vMi : null;
-            return new PropertyCardDto(x.Id, x.ReferenceNumber, x.Translations.Where(t => t.LanguageCode == request.Locale).Select(t => t.Title).FirstOrDefault() ?? x.ReferenceNumber, x.Translations.Where(t => t.LanguageCode == request.Locale).Select(t => t.Slug).FirstOrDefault() ?? x.Id.ToString(), x.Address ?? "", x.Price, x.Currency, x.AreaM2, x.Bedrooms, x.Bathrooms, x.Media.Where(m => m.IsCover).Select(m => m.FilePath).FirstOrDefault() ?? "/placeholder-property.svg", x.IsFeatured, x.Status, x.Company == null ? null : new CompanySummaryDto(x.Company.Id, x.Company.Name, x.Company.Slug, x.Company.LogoUrl), isInst || dp.HasValue || iy.HasValue || mi.HasValue, dp, iy, mi);
+
+            var tr = x.Translations.FirstOrDefault(t => t.LanguageCode == request.Locale) 
+                  ?? x.Translations.FirstOrDefault() 
+                  ?? new PropertyTranslation { Title = x.ReferenceNumber, Slug = x.Id.ToString() };
+
+            var itemTitle = !string.IsNullOrWhiteSpace(tr.Title) ? tr.Title : x.ReferenceNumber;
+            var itemSlug = !string.IsNullOrWhiteSpace(tr.Slug) ? tr.Slug : x.Id.ToString();
+
+            return new PropertyCardDto(x.Id, x.ReferenceNumber, itemTitle, itemSlug, x.Address ?? "", x.Price, x.Currency, x.AreaM2, x.Bedrooms, x.Bathrooms, x.Media.Where(m => m.IsCover).Select(m => m.FilePath).FirstOrDefault() ?? "/placeholder-property.svg", x.IsFeatured, x.Status, x.Company == null ? null : new CompanySummaryDto(x.Company.Id, x.Company.Name, x.Company.Slug, x.Company.LogoUrl), isInst || dp.HasValue || iy.HasValue || mi.HasValue, dp, iy, mi);
         }).ToList();
         return Ok(result);
     }
@@ -40,11 +48,25 @@ public sealed class PublicPropertiesController(NuvexaDbContext db) : ControllerB
     [HttpGet("{slug}")]
     public async Task<ActionResult<PropertyDetailDto>> Detail(string slug, [FromQuery] string locale = "ar", CancellationToken cancellationToken = default)
     {
-        var property = await db.Properties.AsNoTracking().Include(x => x.Translations).Include(x => x.Media).Include(x => x.Company).Include(x => x.Specifications)
-            .FirstOrDefaultAsync(x => x.IsPublished && x.Translations.Any(t => t.Slug == slug), cancellationToken);
+        var isGuid = Guid.TryParse(slug, out var targetId);
+
+        var property = await db.Properties.AsNoTracking()
+            .Include(x => x.Translations)
+            .Include(x => x.Media)
+            .Include(x => x.Company)
+            .Include(x => x.Specifications)
+            .FirstOrDefaultAsync(x => x.IsPublished && (
+                (isGuid && x.Id == targetId) ||
+                x.ReferenceNumber == slug ||
+                x.Translations.Any(t => t.Slug.ToLower() == slug.ToLower())
+            ), cancellationToken);
+
         if (property is null) return NotFound();
+
         var translation = property.Translations.FirstOrDefault(x => x.LanguageCode == locale)
-            ?? property.Translations.First(x => x.LanguageCode == "en");
+            ?? property.Translations.FirstOrDefault(x => x.LanguageCode == "en")
+            ?? property.Translations.FirstOrDefault()
+            ?? new PropertyTranslation { Title = property.ReferenceNumber, Slug = property.Id.ToString(), Description = property.ReferenceNumber };
 
         var isInst = property.Specifications.Any(s => s.Key == "IsInstallmentAvailable" && s.Value == "true");
         decimal? dp = decimal.TryParse(property.Specifications.FirstOrDefault(s => s.Key == "DownPayment")?.Value, out var vDp) ? vDp : null;
@@ -164,8 +186,8 @@ public sealed class AdminPropertiesController(NuvexaDbContext db) : ControllerBa
             CountryId = targetCountryId,
             CityId = targetCityId,
             Address = request.Address
-        };
-        property.Translations.Add(new PropertyTranslation { PropertyId = property.Id, LanguageCode = lang, Title = title, Slug = slug, Description = desc, Source = TranslationSource.Manual, ManuallyModified = true });
+        property.Translations.Add(new PropertyTranslation { PropertyId = property.Id, LanguageCode = "en", Title = title, Slug = slug, Description = desc, Source = TranslationSource.Manual, ManuallyModified = true });
+        property.Translations.Add(new PropertyTranslation { PropertyId = property.Id, LanguageCode = "ar", Title = title, Slug = slug, Description = desc, Source = TranslationSource.Manual, ManuallyModified = true });
         
         var allImages = new List<string>();
         if (!string.IsNullOrWhiteSpace(request.CoverImageUrl)) allImages.Add(request.CoverImageUrl);
