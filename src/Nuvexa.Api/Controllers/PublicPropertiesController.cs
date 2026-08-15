@@ -35,7 +35,7 @@ public sealed class PublicPropertiesController(NuvexaDbContext db) : ControllerB
 
             var tr = x.Translations.FirstOrDefault(t => t.LanguageCode == request.Locale) 
                   ?? x.Translations.FirstOrDefault() 
-                  ?? new PropertyTranslation { Title = x.ReferenceNumber, Slug = x.Id.ToString() };
+                  ?? new PropertyTranslation { LanguageCode = "ar", Title = x.ReferenceNumber, Slug = x.Id.ToString(), Description = x.ReferenceNumber };
 
             var itemTitle = !string.IsNullOrWhiteSpace(tr.Title) ? tr.Title : x.ReferenceNumber;
             var itemSlug = !string.IsNullOrWhiteSpace(tr.Slug) ? tr.Slug : x.Id.ToString();
@@ -66,7 +66,7 @@ public sealed class PublicPropertiesController(NuvexaDbContext db) : ControllerB
         var translation = property.Translations.FirstOrDefault(x => x.LanguageCode == locale)
             ?? property.Translations.FirstOrDefault(x => x.LanguageCode == "en")
             ?? property.Translations.FirstOrDefault()
-            ?? new PropertyTranslation { Title = property.ReferenceNumber, Slug = property.Id.ToString(), Description = property.ReferenceNumber };
+            ?? new PropertyTranslation { LanguageCode = "ar", Title = property.ReferenceNumber, Slug = property.Id.ToString(), Description = property.ReferenceNumber };
 
         var isInst = property.Specifications.Any(s => s.Key == "IsInstallmentAvailable" && s.Value == "true");
         decimal? dp = decimal.TryParse(property.Specifications.FirstOrDefault(s => s.Key == "DownPayment")?.Value, out var vDp) ? vDp : null;
@@ -186,6 +186,7 @@ public sealed class AdminPropertiesController(NuvexaDbContext db) : ControllerBa
             CountryId = targetCountryId,
             CityId = targetCityId,
             Address = request.Address
+        };
         property.Translations.Add(new PropertyTranslation { PropertyId = property.Id, LanguageCode = "en", Title = title, Slug = slug, Description = desc, Source = TranslationSource.Manual, ManuallyModified = true });
         property.Translations.Add(new PropertyTranslation { PropertyId = property.Id, LanguageCode = "ar", Title = title, Slug = slug, Description = desc, Source = TranslationSource.Manual, ManuallyModified = true });
         
