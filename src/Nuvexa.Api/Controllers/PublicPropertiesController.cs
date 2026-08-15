@@ -23,23 +23,39 @@ public sealed class PublicPropertiesController(NuvexaDbContext db) : ControllerB
         if (request.MinPrice.HasValue) query = query.Where(x => x.Price >= request.MinPrice);
         if (request.MaxPrice.HasValue) query = query.Where(x => x.Price <= request.MaxPrice);
         if (!string.IsNullOrWhiteSpace(request.Keyword)) query = query.Where(x => x.Translations.Any(t => t.LanguageCode == request.Locale && EF.Functions.Like(t.Title, $"%{request.Keyword}%")) || (x.Company != null && EF.Functions.Like(x.Company.Name, $"%{request.Keyword}%")));
-        var result = await query.OrderByDescending(x => x.IsFeatured).ThenByDescending(x => x.CreatedAt).Skip((Math.Max(1, request.Page) - 1) * Math.Clamp(request.PageSize, 1, 48)).Take(Math.Clamp(request.PageSize, 1, 48))
-            .Select(x => new PropertyCardDto(x.Id, x.ReferenceNumber, x.Translations.Where(t => t.LanguageCode == request.Locale).Select(t => t.Title).FirstOrDefault()!, x.Translations.Where(t => t.LanguageCode == request.Locale).Select(t => t.Slug).FirstOrDefault()!, x.Address ?? "", x.Price, x.Currency, x.AreaM2, x.Bedrooms, x.Bathrooms, x.Media.Where(m => m.IsCover).Select(m => m.FilePath).FirstOrDefault(), x.IsFeatured, x.Status, x.Company == null ? null : new CompanySummaryDto(x.Company.Id, x.Company.Name, x.Company.Slug, x.Company.LogoUrl))).ToListAsync(cancellationToken);
+        var listItems = await query.OrderByDescending(x => x.IsFeatured).ThenByDescending(x => x.CreatedAt).Skip((Math.Max(1, request.Page) - 1) * Math.Clamp(request.PageSize, 1, 48)).Take(Math.Clamp(request.PageSize, 1, 48))
+            .Include(x => x.Translations).Include(x => x.Media).Include(x => x.Company).Include(x => x.Specifications)
+            .ToListAsync(cancellationToken);
+
+        var result = listItems.Select(x => {
+            var isInst = x.Specifications.Any(s => s.Key == "IsInstallmentAvailable" && s.Value == "true");
+            decimal? dp = decimal.TryParse(x.Specifications.FirstOrDefault(s => s.Key == "DownPayment")?.Value, out var vDp) ? vDp : null;
+            int? iy = int.TryParse(x.Specifications.FirstOrDefault(s => s.Key == "InstallmentYears")?.Value, out var vIy) ? vIy : null;
+            decimal? mi = decimal.TryParse(x.Specifications.FirstOrDefault(s => s.Key == "MonthlyInstallment")?.Value, out var vMi) ? vMi : null;
+            return new PropertyCardDto(x.Id, x.ReferenceNumber, x.Translations.Where(t => t.LanguageCode == request.Locale).Select(t => t.Title).FirstOrDefault() ?? x.ReferenceNumber, x.Translations.Where(t => t.LanguageCode == request.Locale).Select(t => t.Slug).FirstOrDefault() ?? x.Id.ToString(), x.Address ?? "", x.Price, x.Currency, x.AreaM2, x.Bedrooms, x.Bathrooms, x.Media.Where(m => m.IsCover).Select(m => m.FilePath).FirstOrDefault() ?? "/placeholder-property.svg", x.IsFeatured, x.Status, x.Company == null ? null : new CompanySummaryDto(x.Company.Id, x.Company.Name, x.Company.Slug, x.Company.LogoUrl), isInst || dp.HasValue || iy.HasValue || mi.HasValue, dp, iy, mi);
+        }).ToList();
         return Ok(result);
     }
 
     [HttpGet("{slug}")]
     public async Task<ActionResult<PropertyDetailDto>> Detail(string slug, [FromQuery] string locale = "ar", CancellationToken cancellationToken = default)
     {
-        var property = await db.Properties.AsNoTracking().Include(x => x.Translations).Include(x => x.Media).Include(x => x.Company)
+        var property = await db.Properties.AsNoTracking().Include(x => x.Translations).Include(x => x.Media).Include(x => x.Company).Include(x => x.Specifications)
             .FirstOrDefaultAsync(x => x.IsPublished && x.Translations.Any(t => t.Slug == slug), cancellationToken);
         if (property is null) return NotFound();
         var translation = property.Translations.FirstOrDefault(x => x.LanguageCode == locale)
             ?? property.Translations.First(x => x.LanguageCode == "en");
+
+        var isInst = property.Specifications.Any(s => s.Key == "IsInstallmentAvailable" && s.Value == "true");
+        decimal? dp = decimal.TryParse(property.Specifications.FirstOrDefault(s => s.Key == "DownPayment")?.Value, out var vDp) ? vDp : null;
+        int? iy = int.TryParse(property.Specifications.FirstOrDefault(s => s.Key == "InstallmentYears")?.Value, out var vIy) ? vIy : null;
+        decimal? mi = decimal.TryParse(property.Specifications.FirstOrDefault(s => s.Key == "MonthlyInstallment")?.Value, out var vMi) ? vMi : null;
+
         return Ok(new PropertyDetailDto(property.Id, property.ReferenceNumber, translation.Title, translation.Slug, translation.Description,
             translation.ShortDescription ?? property.Address ?? "", property.Price, property.Currency, property.AreaM2, property.Bedrooms,
             property.Bathrooms, property.PropertyType, property.Status, property.Latitude, property.Longitude,
-            property.Media.OrderBy(x => x.SortOrder).Select(x => x.FilePath).ToList(), property.Company is null ? null : new CompanySummaryDto(property.Company.Id, property.Company.Name, property.Company.Slug, property.Company.LogoUrl)));
+            property.Media.OrderBy(x => x.SortOrder).Select(x => x.FilePath).ToList(), property.Company is null ? null : new CompanySummaryDto(property.Company.Id, property.Company.Name, property.Company.Slug, property.Company.LogoUrl),
+            isInst || dp.HasValue || iy.HasValue || mi.HasValue, dp, iy, mi));
     }
 }
 
@@ -165,6 +181,15 @@ public sealed class AdminPropertiesController(NuvexaDbContext db) : ControllerBa
         {
             property.Media.Add(new PropertyMedia { PropertyId = property.Id, FilePath = imgUrl, MediaType = "image", AltText = title, IsCover = sortOrder == 0, SortOrder = sortOrder++ });
         }
+
+        if (request.IsInstallmentAvailable || request.DownPayment.HasValue || request.InstallmentYears.HasValue || request.MonthlyInstallment.HasValue)
+        {
+            property.Specifications.Add(new PropertySpecification { PropertyId = property.Id, Key = "IsInstallmentAvailable", Value = "true" });
+            if (request.DownPayment.HasValue) property.Specifications.Add(new PropertySpecification { PropertyId = property.Id, Key = "DownPayment", Value = request.DownPayment.Value.ToString() });
+            if (request.InstallmentYears.HasValue) property.Specifications.Add(new PropertySpecification { PropertyId = property.Id, Key = "InstallmentYears", Value = request.InstallmentYears.Value.ToString() });
+            if (request.MonthlyInstallment.HasValue) property.Specifications.Add(new PropertySpecification { PropertyId = property.Id, Key = "MonthlyInstallment", Value = request.MonthlyInstallment.Value.ToString() });
+        }
+
         property.Publish(lang);
         db.Properties.Add(property); await db.SaveChangesAsync(cancellationToken); return CreatedAtAction(nameof(Create), new { id = property.Id }, property.Id);
     }
