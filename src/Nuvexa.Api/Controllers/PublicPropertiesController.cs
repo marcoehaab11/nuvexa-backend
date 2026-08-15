@@ -427,21 +427,43 @@ public sealed class AdminLookupsController(NuvexaDbContext db) : ControllerBase
             countries.Add(new LocationOptionDto(defaultCountry.Id, "Egypt / مصر"));
         }
 
-        var cities = await db.Cities.AsNoTracking().Select(x => new LocationOptionDto(x.Id, x.Translations.Where(t => t.LanguageCode == locale).Select(t => t.Name).FirstOrDefault() ?? x.Translations.Select(t => t.Name).FirstOrDefault() ?? "Cairo", x.CountryId)).ToListAsync(cancellationToken);
-        if (cities.Count == 0 && countries.Count > 0)
+        var countryId = countries[0].Id;
+        var existingCities = await db.Cities.AsNoTracking().Include(x => x.Translations).ToListAsync(cancellationToken);
+        
+        var citySeeds = new[]
         {
-            var countryId = countries[0].Id;
-            var defaultCity = await db.Cities.FirstOrDefaultAsync(x => x.CountryId == countryId, cancellationToken);
-            if (defaultCity == null)
+            ("Hurghada", "الغردقة", "hurghada"),
+            ("Sahl Hasheesh", "سهل حشيش", "sahl-hasheesh"),
+            ("El Gouna", "الجونة", "el-gouna"),
+            ("Soma Bay", "سوما باي", "soma-bay"),
+            ("Makadi Bay", "مكادي باي", "makadi-bay"),
+            ("Ain Sokhna", "العين السخنة", "ain-sokhna"),
+            ("North Coast", "الساحل الشمالي", "north-coast"),
+            ("Cairo", "القاهرة", "cairo"),
+            ("New Cairo", "التجمع الخامس وقاهرة جديدة", "new-cairo"),
+            ("Sheikh Zayed", "الشيخ زايد", "sheikh-zayed"),
+            ("Sharm El Sheikh", "شرم الشيخ", "sharm-el-sheikh"),
+            ("Alexandria", "الإسكندرية", "alexandria")
+        };
+
+        bool addedNewCity = false;
+        foreach (var (nameEn, nameAr, slug) in citySeeds)
+        {
+            if (!existingCities.Any(c => c.Translations.Any(t => t.Slug == slug || t.Name == nameEn || t.Name == nameAr)))
             {
-                defaultCity = new City { CountryId = countryId };
-                defaultCity.Translations.Add(new LocationTranslation { LocationId = defaultCity.Id, LanguageCode = "en", Name = "Cairo", Slug = "cairo" });
-                defaultCity.Translations.Add(new LocationTranslation { LocationId = defaultCity.Id, LanguageCode = "ar", Name = "القاهرة", Slug = "cairo-ar" });
-                db.Cities.Add(defaultCity);
-                await db.SaveChangesAsync(cancellationToken);
+                var newCity = new City { CountryId = countryId };
+                newCity.Translations.Add(new LocationTranslation { LocationId = newCity.Id, LanguageCode = "en", Name = nameEn, Slug = slug });
+                newCity.Translations.Add(new LocationTranslation { LocationId = newCity.Id, LanguageCode = "ar", Name = nameAr, Slug = $"{slug}-ar" });
+                db.Cities.Add(newCity);
+                addedNewCity = true;
             }
-            cities.Add(new LocationOptionDto(defaultCity.Id, "Cairo / القاهرة", countryId));
         }
+        if (addedNewCity)
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+
+        var cities = await db.Cities.AsNoTracking().Select(x => new LocationOptionDto(x.Id, (x.Translations.Where(t => t.LanguageCode == locale).Select(t => t.Name).FirstOrDefault() ?? x.Translations.Select(t => t.Name).FirstOrDefault() ?? "Hurghada") + " / " + (x.Translations.Where(t => t.LanguageCode == "ar").Select(t => t.Name).FirstOrDefault() ?? ""), x.CountryId)).ToListAsync(cancellationToken);
 
         var companies = await db.Companies.AsNoTracking().Where(x => x.IsActive).OrderBy(x => x.Name).Select(x => new CompanySummaryDto(x.Id, x.Name, x.Slug, x.LogoUrl)).ToListAsync(cancellationToken);
         return Ok(new AdminLookupsDto(countries, cities, companies));
